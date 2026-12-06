@@ -6,6 +6,7 @@ use App\Http\Controllers\CourseController;
 use App\Http\Controllers\StudentController;
 use App\Models\Course;
 use App\Models\Student;
+use App\Models\User;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Route;
@@ -41,6 +42,7 @@ class Workshop2Test extends TestCase
 
         // Run existing migrations only on this new, empty in-memory database.
         Artisan::call('migrate', ['--database' => 'workshop2_testing', '--force' => true]);
+        $this->actingAs(User::factory()->create());
     }
 
     private function studentData(array $overrides = []): array
@@ -88,7 +90,7 @@ class Workshop2Test extends TestCase
     public function test_all_pages_render_shared_navigation_footer_and_forms(): void
     {
         $student = Student::create($this->studentData());
-        $course = Course::create($this->courseData());
+        $course = auth()->user()->courses()->create($this->courseData());
 
         foreach (['students' => $student, 'courses' => $course] as $resource => $record) {
             foreach (['index', 'create', 'show', 'edit'] as $page) {
