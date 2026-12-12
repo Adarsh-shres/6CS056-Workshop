@@ -38,3 +38,8 @@ th, td { border: 1px solid #cccccc; padding: 8px; text-align: left; }
 .form-group.checkbox label { display: inline; }
 .error { color: #c5221f; font-size: 14px; margin: 4px 0 0; }
 .inline-form { display: inline; }
+
+.list-search { margin-top: 16px; }
+.form-group input[type="search"] { width: 100%; max-width: 400px; padding: 6px; }
+.student-pagination { display: flex; align-items: center; gap: 12px; margin-top: 16px; }
+.student-pagination button:disabled { opacity: 0.55; cursor: default; }

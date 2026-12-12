@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Course;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
@@ -11,12 +12,35 @@ class CourseController extends Controller
 {
     public function index(Request $request)
     {
-        $user = $request->user();
-        $courses = $user->role === 'admin'
-            ? Course::latest()->get()
-            : $user->courses()->latest()->get();
+        $courses = $this->visibleCourses($request)->latest()->orderByDesc('id')->get();
 
         return view('course.list', ['courses' => $courses]);
+    }
+
+    public function search(Request $request)
+    {
+        $value = $request->query('search', '');
+        $search = is_string($value) ? trim($value) : '';
+        $query = $this->visibleCourses($request);
+
+        if ($search !== '') {
+            // Escape LIKE wildcards so the search is a literal name substring.
+            $term = strtr($search, ['!' => '!!', '%' => '!%', '_' => '!_']);
+            $query->whereRaw("name LIKE ? ESCAPE '!'", ["%{$term}%"]);
+        }
+
+        return response()->json($query->latest()->orderByDesc('id')->get([
+            'id', 'name', 'duration', 'fee', 'difficulty', 'is_active',
+        ]));
+    }
+
+    private function visibleCourses(Request $request): Builder
+    {
+        $user = $request->user();
+
+        return $user->role === 'admin'
+            ? Course::query()
+            : $user->courses()->getQuery();
     }
 
     public function create()

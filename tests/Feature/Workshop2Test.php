@@ -9,6 +9,7 @@ use App\Models\Student;
 use App\Models\User;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use ReflectionMethod;
 use Tests\TestCase;
@@ -71,7 +72,9 @@ class Workshop2Test extends TestCase
     public function test_all_fourteen_named_resource_routes_and_model_bindings(): void
     {
         foreach (['students' => StudentController::class, 'courses' => CourseController::class] as $resource => $controller) {
-            $routes = collect(Route::getRoutes())->filter(fn ($route) => str_starts_with($route->getName() ?? '', $resource.'.'));
+            $extra = $resource === 'students' ? 'students.data' : 'courses.search';
+            $routes = collect(Route::getRoutes())->filter(fn ($route) => str_starts_with($route->getName() ?? '', $resource.'.')
+                && $route->getName() !== $extra);
             $this->assertCount(7, $routes);
 
             foreach (['index', 'create', 'store', 'show', 'edit', 'update', 'destroy'] as $method) {
@@ -121,7 +124,8 @@ class Workshop2Test extends TestCase
 
     public function test_empty_resource_lists_render(): void
     {
-        $this->get(route('students.index'))->assertOk()->assertSee('No students found.');
+        $this->get(route('students.index'))->assertOk()->assertSee('<tbody id="student-table-body"></tbody>', false);
+        $this->getJson(route('students.data'))->assertExactJson(['students' => [], 'current_page' => 1, 'last_page' => 1]);
         $this->get(route('courses.index'))->assertOk()->assertSee('No courses found.');
     }
 
@@ -236,5 +240,53 @@ class Workshop2Test extends TestCase
             $this->put(route($resource.'.update', 999999), [])->assertNotFound();
             $this->delete(route($resource.'.destroy', 999999))->assertNotFound();
         }
+    }
+
+    public function test_async_routes_require_authentication(): void
+    {
+        auth()->forgetGuards();
+        $this->getJson(route('courses.search'))->assertUnauthorized();
+        $this->getJson(route('students.data'))->assertUnauthorized();
+    }
+
+    public function test_course_search_preserves_ownership_and_matches_literal_terms(): void
+    {
+        $mine = auth()->user()->courses()->create($this->courseData(['name' => 'Laravel 100%']));
+        $other = User::factory()->create()->courses()->create($this->courseData(['name' => 'Laravel 100 hours']));
+
+        $this->getJson(route('courses.search', ['search' => 'arav']))->assertOk()->assertJsonCount(1)->assertJsonPath('0.id', $mine->id);
+        $this->getJson(route('courses.search'))->assertOk()->assertJsonCount(1);
+        $this->get(route('courses.show', $other))->assertForbidden();
+
+        $this->actingAs(User::factory()->create(['role' => 'admin']));
+        $this->getJson(route('courses.search', ['search' => 'Laravel']))->assertOk()->assertJsonCount(2);
+        $this->getJson(route('courses.search', ['search' => '100%']))->assertOk()->assertJsonCount(1)->assertJsonPath('0.id', $mine->id);
+    }
+
+    public function test_student_index_does_not_query_students(): void
+    {
+        Student::create($this->studentData());
+        DB::enableQueryLog();
+        $this->get(route('students.index'))->assertOk()->assertDontSee('Workshop Student');
+        $queries = DB::getQueryLog();
+        DB::disableQueryLog();
+        $this->assertFalse(collect($queries)->contains(fn ($query) => str_contains(strtolower($query['query']), 'students')));
+    }
+
+    public function test_student_data_filters_before_pagination_and_clamps_pages(): void
+    {
+        Student::create($this->studentData(['name' => 'Unrelated Student']));
+        for ($number = 1; $number <= 12; $number++) {
+            Student::create($this->studentData(['name' => "Match $number", 'email' => "student$number@example.test"]));
+        }
+
+        $this->getJson(route('students.data', ['search' => 'Mat', 'page' => -2]))
+            ->assertOk()->assertJsonCount(10, 'students')->assertJsonPath('current_page', 1)
+            ->assertJsonPath('last_page', 2)->assertJsonPath('students.0.name', 'Match 1');
+        $this->getJson(route('students.data', ['search' => 'Mat', 'page' => 50]))
+            ->assertOk()->assertJsonCount(2, 'students')->assertJsonPath('current_page', 2)
+            ->assertJsonPath('last_page', 2)->assertJsonPath('students.0.name', 'Match 11');
+        $this->getJson(route('students.data', ['search' => '_', 'page' => 'invalid']))
+            ->assertExactJson(['students' => [], 'current_page' => 1, 'last_page' => 1]);
     }
 }
