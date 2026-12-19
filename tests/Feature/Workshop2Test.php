@@ -40,6 +40,7 @@ class Workshop2Test extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->withoutVite();
 
         // Run existing migrations only on this new, empty in-memory database.
         Artisan::call('migrate', ['--database' => 'workshop2_testing', '--force' => true]);
@@ -99,14 +100,14 @@ class Workshop2Test extends TestCase
             foreach (['index', 'create', 'show', 'edit'] as $page) {
                 $response = $this->get(route($resource.'.'.$page, in_array($page, ['show', 'edit']) ? $record : []));
                 $response->assertOk()->assertSee('Training Institute Management System')
-                    ->assertSee('Students')->assertSee('Courses')->assertSee('css/app.css');
+                    ->assertSee('Students')->assertSee('Courses');
                 $this->assertMatchesRegularExpression(
-                    '~href="'.preg_quote(route($resource.'.index'), '~').'"\s+class="active"~',
+                    '~href="'.preg_quote(route($resource.'.index'), '~').'"\s+aria-current="page"~',
                     $response->getContent(),
                 );
                 $other = $resource === 'students' ? 'courses' : 'students';
-                $this->assertMatchesRegularExpression(
-                    '~href="'.preg_quote(route($other.'.index'), '~').'"\s+class=""~',
+                $this->assertDoesNotMatchRegularExpression(
+                    '~href="'.preg_quote(route($other.'.index'), '~').'"\s+aria-current="page"~',
                     $response->getContent(),
                 );
                 if (in_array($page, ['create', 'edit'])) {
@@ -135,7 +136,7 @@ class Workshop2Test extends TestCase
             ->assertRedirect(route('students.index'))->assertSessionHas('success');
         $student = Student::firstOrFail();
         $this->assertSame('student@example.test', $student->email);
-        $this->followingRedirects()->get(route('students.index'))->assertSee('alert-success')->assertSee('created successfully!');
+        $this->followingRedirects()->get(route('students.index'))->assertSee('role="status"', false)->assertSee('created successfully!');
 
         $this->put(route('students.update', $student), $this->studentData(['name' => 'Updated Student']))
             ->assertRedirect(route('students.show', $student))->assertSessionHasNoErrors();
@@ -152,7 +153,7 @@ class Workshop2Test extends TestCase
         $this->get(route('students.create'))->assertOk()->assertSee('invalid-email')->assertSee('Test address')
             ->assertSee('The name field is required.')->assertSee('The email field must be a valid email address.')
             ->assertSee('The phone field is required.')->assertSee('The date of birth field must be a valid date.')
-            ->assertSee('class="error"', false);
+            ->assertSee('text-red-700', false);
         $this->assertDatabaseCount('students', 0);
     }
 
@@ -215,7 +216,7 @@ class Workshop2Test extends TestCase
         $response = $this->get(route('courses.create'))->assertOk()->assertSee('Laravel Workshop')
             ->assertSee('The description field is required.')->assertSee('The duration field must be at least 1.')
             ->assertSee('The fee field must be at least 0.')->assertSee('The selected difficulty is invalid.')
-            ->assertSee('class="error"', false);
+            ->assertSee('text-red-700', false);
         $this->assertDoesNotMatchRegularExpression('~type="checkbox"[^>]*checked~', $response->getContent());
         $this->assertDatabaseCount('courses', 0);
     }
